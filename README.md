@@ -11,7 +11,7 @@ Como alternativa, abra o PowerShell nesta pasta e execute `npm run dev`. O naveg
 
 Para visualizar os relatórios, não é necessário instalar pacotes do Node.js. Crie um arquivo local chamado `.reports-root` na raiz do projeto e informe nele o caminho completo da pasta de relatórios. Esse arquivo é ignorado pelo Git. Como alternativa, defina a variável `REPORTS_ROOT` antes de iniciar a aplicação.
 
-Para usar a aba **Ajuste TUSS**, instale também Python 3.11 ou superior e execute uma vez:
+Para usar a leitura do Excel no **Início** e a aba **Ajuste TUSS**, instale também Python 3.11 ou superior e execute uma vez:
 
 ```powershell
 python -m pip install -r requirements.txt
@@ -19,8 +19,10 @@ python -m pip install -r requirements.txt
 
 ## O que o painel exibe
 
-- Aba **Tesouraria** com **Informações importadas** como página principal e **Importar extrato** como página secundária, acessadas pelas abas compactas do cabeçalho à direita;
-- A página **Importar extrato** aceita selecionar ou arrastar vários arquivos de uma só vez, processando-os sequencialmente e atualizando a tabela ao final;
+- O **Início** abre na aba **Planilha**, em modo somente leitura, no mês e ano atuais pelo horário de Brasília. A grade usa as larguras, as cores e os formatos salvos nos arquivos `demonstrativos de Pagamento AAAA.xlsx` da subpasta `demonstrativos de Pagamento anual`.
+- A **Visão geral** mantém os gráficos e filtros. Use **Recolher menu lateral** para ganhar espaço horizontal.
+- Na **Tesouraria**, **Importar extrato** abre a seleção de arquivos. Depois da seleção, o painel processa os arquivos em sequência e volta para **Informações importadas** com a tabela atualizada;
+- Em **Informações importadas**, os seletores de ano e mês organizam os lançamentos pela data do pagamento;
 - Coluna **Creditado** com identificação visual do Bradesco ou Banco do Brasil usando as imagens locais do projeto;
 - Extração de cada crédito `PGTO.SINISTRO AP/CERTIF.` como pagamento Bradesco, inclusive quando há vários créditos no mesmo dia;
 - Reconhecimento das variações e nomes truncados dos convênios, mantendo `CX Assistência` sem tentar atribuí-la a um plano desconhecido;

@@ -104,7 +104,7 @@
 
   function enhanceTable(table) {
     const body = table.tBodies[0];
-    if (!body) return;
+    if (!body || table.hasAttribute("data-no-sort")) return;
 
     table.querySelectorAll("thead th").forEach((header) => {
       if (header.hasAttribute("data-sortable-column") || isActionHeader(header)) return;

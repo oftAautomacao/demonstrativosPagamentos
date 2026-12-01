@@ -5,24 +5,32 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="description" content="Painel local para consulta de demonstrativos de pagamento." />
     <title>Demonstrativos de pagamento</title>
-    <link rel="stylesheet" href="/styles.css?v=20261109a" />
+    <link rel="stylesheet" href="/styles.css?v=20261201" />
+    <link rel="stylesheet" href="/annual-dashboard.css" />
   </head>
   <body>
     <div class="app-shell">
       <aside class="sidebar">
-        <div class="brand">
-          <img
-            class="brand-logo"
-            src="/image/logo-lobo-branco.png"
-            alt="Dr. Antônio Lobo Oftalmologia"
-          />
+        <div class="sidebar-heading">
+          <div class="brand">
+            <img class="brand-logo" src="/image/logo-lobo-branco.png" alt="Dr. Antônio Lobo Oftalmologia" />
+          </div>
+          <button class="sidebar-toggle" id="sidebar-toggle" type="button" aria-controls="sidebar-menu" aria-expanded="true" aria-label="Recolher menu lateral" title="Recolher menu lateral">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v14H3zM9 5v14m7-9-2 2 2 2"/></svg>
+          </button>
         </div>
 
         <section class="sidebar-control-panel" aria-label="Filtros e configurações">
-          <nav class="sidebar-navigation" aria-label="Navegação principal">
-          <button class="sidebar-nav-tab active" id="treasury-tab" type="button" data-sidebar-tab="treasury">
+          <nav class="sidebar-navigation" id="sidebar-menu" aria-label="Navegação principal">
+          <button class="sidebar-nav-tab active" id="home-tab" type="button" data-sidebar-tab="home" aria-current="page">
             <span class="sidebar-config-icon" aria-hidden="true">
               <svg viewBox="0 0 24 24"><path d="m3 11 9-8 9 8M5 10v10h14V10M9 20v-6h6v6" /></svg>
+            </span>
+            <span>Início</span>
+          </button>
+          <button class="sidebar-nav-tab" id="treasury-tab" type="button" data-sidebar-tab="treasury">
+            <span class="sidebar-config-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><path d="M3 9h18L12 4 3 9Zm2 11h14M7 10v6m5-6v6m5-6v6M4 17h16" /></svg>
             </span>
             <span>Tesouraria</span>
           </button>
@@ -224,7 +232,91 @@
             </article>
           </section>
 
-          <section class="primary-panel overview-content" id="treasury-panel">
+          <section class="primary-panel annual-dashboard" id="home-panel" aria-label="Demonstrativo anual">
+            <header class="annual-card annual-sheet-toolbar" id="annual-toolbar">
+              <div data-annual-toolbar-view="sheet">
+                <div class="annual-sheet-heading">
+                  <h2 id="sheet-title">Planilha anual</h2>
+                  <span class="sheet-read-only-label">Somente leitura</span>
+                </div>
+                <p id="sheet-file">Demonstrativos de pagamento</p>
+              </div>
+              <div class="hidden" data-annual-toolbar-view="overview">
+                <h2>Demonstrativo anual</h2>
+                <p id="annual-source">Planilhas de pagamento</p>
+              </div>
+              <div class="annual-toolbar-actions">
+                <div class="annual-sheet-actions" data-annual-toolbar-view="sheet">
+                  <label>Ano <select id="sheet-year" disabled></select></label>
+                  <button id="sheet-reload" type="button">Atualizar</button>
+                </div>
+                <div class="annual-hero-actions hidden" data-annual-toolbar-view="overview">
+                  <label>Ano <select id="annual-year" disabled aria-label="Ano do demonstrativo"></select></label>
+                  <button id="annual-refresh" type="button">Atualizar</button>
+                </div>
+                <div class="annual-view-tabs" role="tablist" aria-label="Páginas do Início">
+                  <button id="annual-sheet-tab" type="button" role="tab" aria-controls="annual-sheet-view" aria-selected="true" data-annual-view="sheet">Planilha</button>
+                  <button id="annual-overview-tab" type="button" role="tab" aria-controls="annual-overview-view" aria-selected="false" tabindex="-1" data-annual-view="overview">Visão geral</button>
+                </div>
+              </div>
+            </header>
+            <div class="annual-overview-view hidden" id="annual-overview-view" role="tabpanel" aria-labelledby="annual-overview-tab">
+            <p class="annual-message" id="annual-message" role="status">Lendo planilha anual…</p>
+            <div class="annual-content hidden" id="annual-content">
+              <div class="annual-filters" aria-label="Filtros do demonstrativo">
+                <label>Mês <select id="annual-month"></select></label>
+                <label>Plano <select id="annual-plan"></select></label>
+                <button id="annual-reset" type="button">Limpar filtros</button>
+              </div>
+              <div class="annual-metrics" id="annual-metrics"></div>
+              <div class="annual-insights">
+                <section class="annual-card annual-trend" aria-labelledby="annual-trend-title">
+                  <header class="annual-card-heading">
+                    <h3 id="annual-trend-title">Evolução mensal</h3>
+                    <select id="annual-metric" aria-label="Indicador do gráfico">
+                      <option value="paid">Recebido</option>
+                      <option value="gross">Valor bruto</option>
+                    </select>
+                  </header>
+                  <div id="annual-chart"></div>
+                  <p class="annual-chart-note" id="annual-chart-note"></p>
+                </section>
+                <section class="annual-card" aria-labelledby="annual-ranking-title">
+                  <header class="annual-card-heading">
+                    <h3 id="annual-ranking-title">Recebido por plano</h3>
+                  </header>
+                  <div id="annual-ranking"></div>
+                </section>
+              </div>
+              <section class="annual-card annual-ledger" aria-labelledby="annual-ledger-title">
+                <header class="annual-card-heading">
+                  <div><h3 id="annual-ledger-title">Lançamentos</h3><p id="annual-ledger-scope"></p></div>
+                  <label class="annual-status-label">Situação <select id="annual-status">
+                    <option value="">Todas</option>
+                    <option value="recorded">Com valor registrado</option>
+                    <option value="missing">Aguardando valor</option>
+                    <option value="text">Valor salvo como texto</option>
+                    <option value="grouped">Créditos agrupados</option>
+                  </select></label>
+                </header>
+                <div id="annual-table"></div>
+                <div class="annual-pages">
+                  <span id="annual-page-count" aria-live="polite"></span>
+                  <div><button id="annual-previous" type="button">Anterior</button><button id="annual-next" type="button">Próxima</button></div>
+                </div>
+              </section>
+            </div>
+            </div>
+            <div class="annual-sheet-view" id="annual-sheet-view" role="tabpanel" aria-labelledby="annual-sheet-tab">
+              <section class="annual-card annual-sheet-card" aria-label="Planilha do Excel">
+                <nav class="annual-sheet-months hidden" id="sheet-months" aria-label="Abas mensais do Excel"></nav>
+                <p class="annual-message" id="sheet-message" role="status">Lendo planilha anual…</p>
+                <div id="sheet-grid" class="annual-sheet-scroll hidden" tabindex="0" role="region" aria-labelledby="sheet-title"></div>
+              </section>
+            </div>
+          </section>
+
+          <section class="primary-panel overview-content hidden" id="treasury-panel">
             <section class="statement-home" id="statement-home">
               <div class="treasury-page hidden" id="treasury-import-view">
                 <article class="statement-hero">
@@ -257,16 +349,19 @@
               <div class="treasury-page" id="treasury-records-view">
                 <section class="statement-results hidden" id="statement-results" aria-live="polite">
                   <header class="statement-results-heading">
-                    <span><small>Histórico da Tesouraria</small><strong id="statement-result-title"></strong></span>
-                    <button id="statement-new-analysis" type="button">Importar outro extrato</button>
+                    <div class="statement-result-summary">
+                      <span class="statement-result-count" id="statement-result-count">0</span>
+                      <span>
+                        <strong>pagamento(s) de convênios</strong>
+                        <small class="statement-save-status" id="statement-save-status"></small>
+                      </span>
+                    </div>
+                    <span class="statement-history-title"><small>Histórico da Tesouraria</small><strong id="statement-result-title"></strong></span>
+                    <div class="treasury-period-filters" role="group" aria-label="Período dos pagamentos importados">
+                      <label class="field">Ano <select id="treasury-year"></select></label>
+                      <label class="field">Mês <select id="treasury-month"></select></label>
+                    </div>
                   </header>
-                  <div class="statement-result-summary">
-                    <span class="statement-result-count" id="statement-result-count">0</span>
-                    <span>
-                      <strong>pagamento(s) de convênios</strong>
-                      <small class="statement-save-status" id="statement-save-status"></small>
-                    </span>
-                  </div>
                   <div class="statement-plan-list" id="statement-plan-list"></div>
                   <p class="statement-result-note">Os pagamentos exibidos foram carregados do Firebase de teste. Amarelo indica Demonstrado ASA; verde-escuro indica Quitado ASA. Um pagamento só pode ser quitado depois de demonstrado.</p>
                 </section>
@@ -488,8 +583,10 @@
     </div>
 
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
-    <script src="/table-sort.js?v=20261019a" defer></script>
+    <script src="/table-sort.js?v=20261130" defer></script>
     <script src="/config-schedule.js?v=20261109a" defer></script>
-    <script src="/app.js?v=20261109a" defer></script>
+    <script src="/annual-sheet.js" defer></script>
+    <script src="/annual-dashboard.js" defer></script>
+    <script src="/app.js?v=20261201" defer></script>
   </body>
 </html>

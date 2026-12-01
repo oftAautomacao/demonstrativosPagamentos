@@ -2,7 +2,8 @@ window.__painelCarregado = true;
 
 const sidebarTabByHash = {
   "#tesouraria": "treasury",
-  "#inicio": "treasury",
+  "#inicio": "home",
+  "#demonstrativo": "overview",
   "#configuracao": "config",
   "#pagamentos": "payments",
   "#convenios": "plans",
@@ -16,7 +17,8 @@ const sidebarTabByHash = {
 const state = {
   data: null,
   activeId: null,
-  activeTab: sidebarTabByHash[window.location.hash] || "treasury",
+  activeTab: sidebarTabByHash[window.location.hash] || "home",
+  reportLoadStatus: "loading",
   planView: window.location.hash === "#login-senha" ? "credentials" : "tuss",
   selectedPlanName: "",
   reportInnerView: "summary",
@@ -51,8 +53,11 @@ const state = {
   controlPayments: [],
   controlPaymentsLoaded: false,
   treasuryView: "records",
-  treasuryLoading: false,
+  treasuryLoad: null,
   treasuryRows: [],
+  treasuryPeriods: new Map(),
+  treasuryYear: 0,
+  treasuryMonth: 0,
   treasuryPlanSaving: false,
   treasuryAsaSaving: new Set(),
   readonlyDocuments: { medical: [], import: [] },
@@ -79,7 +84,8 @@ const ids = [
   "statement-home", "treasury-inner-tabs", "treasury-import-tab", "treasury-records-tab", "treasury-import-view", "treasury-records-view",
   "statement-drop-zone", "statement-file-input", "statement-progress", "statement-progress-file",
   "statement-message", "statement-results", "statement-result-title", "statement-result-count",
-  "statement-save-status", "statement-plan-list", "statement-new-analysis",
+  "statement-save-status", "statement-plan-list",
+  "treasury-year", "treasury-month",
   "guide-groups", "guides-tab", "medical-tab", "import-tab",
   "config-panel", "config-add", "config-loading", "config-message", "config-content",
   "config-rows",
@@ -106,6 +112,14 @@ function escapeHtml(value = "") {
 function showOnly(target) {
   [elements["loading-state"], elements["empty-state"], elements["error-state"], elements["report-view"]]
     .forEach((element) => element.classList.toggle("hidden", element !== target));
+}
+
+function updatePanelVisibility() {
+  if (["overview", "guides"].includes(state.activeTab)) {
+    if (state.reportLoadStatus !== "ready") return showOnly(elements[`${state.reportLoadStatus}-state`]);
+    if (!state.data.reports.length) return showOnly(elements["empty-state"]);
+  }
+  showOnly(elements["report-view"]);
 }
 
 function activeReport() {
@@ -1109,18 +1123,26 @@ function setTreasuryView(view, { load = true } = {}) {
 function setActiveTab(tab) {
   state.activeTab = tab;
   const titleGroup = document.querySelector(".report-title-group");
-  titleGroup.classList.toggle("compact-title", ["treasury", "config", "plans", "payments", "medical", "import"].includes(tab));
+  titleGroup.classList.toggle("compact-title", ["home", "treasury", "config", "plans", "payments", "medical", "import"].includes(tab));
   titleGroup.classList.toggle("plan-heading", tab === "plans");
   elements.agreement.classList.toggle("plan-page-title", tab === "plans");
   document.querySelectorAll(".sidebar-nav-tab").forEach((button) => {
-    button.classList.toggle("active", button.dataset.sidebarTab === tab);
+    const active = button.dataset.sidebarTab === tab;
+    button.classList.toggle("active", active);
+    if (active) button.setAttribute("aria-current", "page");
+    else button.removeAttribute("aria-current");
   });
   document.querySelectorAll(".primary-panel").forEach((panel) => panel.classList.add("hidden"));
   document.getElementById(`${tab}-panel`).classList.remove("hidden");
   elements["plan-inner-tabs"].classList.toggle("hidden", tab !== "plans");
   elements["treasury-inner-tabs"].classList.toggle("hidden", tab !== "treasury");
   updateReportSelectionVisibility();
-  if (tab === "treasury") {
+  updatePanelVisibility();
+  if (tab === "home") {
+    elements.agreement.textContent = "Início";
+    elements["report-subtitle"].classList.add("hidden");
+    window.annualDashboard.open();
+  } else if (tab === "treasury") {
     elements.agreement.textContent = "Tesouraria";
     elements["report-subtitle"].textContent = "Pagamentos identificados no extrato";
     elements["report-subtitle"].classList.remove("hidden");
@@ -1152,6 +1174,8 @@ function setActiveTab(tab) {
   }
   if (tab !== "plans") {
     const hashes = {
+      home: "#inicio",
+      overview: "#demonstrativo",
       treasury: "#tesouraria",
       config: "#configuracao",
       payments: "#pagamentos",
@@ -1282,7 +1306,7 @@ function treasuryAsaCheckbox(row, index, field) {
   const settled = demonstrated && row.quitadoASA === true;
   const isDemonstrated = field === "demonstradoASA";
   const checked = isDemonstrated ? demonstrated : settled;
-  const disabled = !isDemonstrated && !demonstrated;
+  const disabled = state.treasuryAsaSaving.has(index) || (!isDemonstrated && !demonstrated);
   const label = isDemonstrated ? "Demonstrado ASA" : "Quitado ASA";
   return `<label class="treasury-asa-check" title="${label}">
     <input type="checkbox" data-treasury-asa="${field}" data-treasury-row-index="${index}" ${checked ? "checked" : ""} ${disabled ? "disabled" : ""} aria-label="${label} para ${escapeHtml(row.planName)}, pagamento de ${escapeHtml(row.paymentDate || "data não informada")}" />
@@ -1361,54 +1385,88 @@ async function saveTreasuryAsaStatus(index, field, checked) {
   }
 }
 
-function renderStatementResult(data) {
-  const matches = data.matches || [];
-  const rows = matches.flatMap((match) => (match.occurrences || []).map((occurrence) => ({
-    planName: match.planName,
-    ...occurrence,
-    sourceBank: occurrence.sourceBank || data.sourceBank || "Banco não identificado",
-  }))).sort((a, b) => {
-    const dateKey = (value = "") => value.split("/").reverse().join("");
-    return a.planName.localeCompare(b.planName, "pt-BR", { sensitivity: "base" })
-      || dateKey(a.paymentDate).localeCompare(dateKey(b.paymentDate));
-  });
-  const total = rows.length;
-  state.treasuryRows = rows;
-  elements["statement-result-count"].textContent = total.toLocaleString("pt-BR");
-  elements["statement-result-title"].textContent = data.loadedFromFirebase
-    ? `${total} pagamento${total === 1 ? " importado" : "s importados"}`
-    : total
-    ? `${total} pagamento${total === 1 ? " identificado" : "s identificados"}`
-    : "Nenhum pagamento identificado";
-  const persistence = data.persistence;
-  const hasPersistenceResult = persistence && typeof persistence.saved === "boolean";
-  elements["statement-save-status"].textContent = data.loadedFromFirebase
-    ? data.statusText || "Dados carregados do Firebase de teste"
-    : !hasPersistenceResult
-    ? "O servidor em execução está desatualizado. Feche-o, abra novamente pelo arquivo Iniciar Painel.bat e reenvie o PDF."
-    : persistence.saved
-      ? `${Number(persistence.count || 0).toLocaleString("pt-BR")} pagamento(s) salvo(s) no Firebase de teste`
-      : `Não foi possível salvar no Firebase de teste: ${persistence.error || "o servidor não retornou o motivo da falha"}`;
-  elements["statement-save-status"].classList.toggle("is-error", data.loadedFromFirebase
-    ? data.statusIsError === true
-    : !hasPersistenceResult || !persistence.saved);
-  elements["statement-plan-list"].innerHTML = rows.length
+function treasuryPaymentPeriod(date) {
+  const match = String(date || "").match(/^\d{2}\/(0[1-9]|1[0-2])\/(\d{4})$/);
+  return match ? `${match[2]}-${match[1]}` : "";
+}
+
+function treasuryPeriodKey(year, month) {
+  return month ? `${year}-${String(month).padStart(2, "0")}` : "";
+}
+
+function treasuryCurrentPeriod() {
+  const date = new Intl.DateTimeFormat("pt-BR", {
+    timeZone: "America/Sao_Paulo", year: "numeric", month: "numeric",
+  }).formatToParts(new Date());
+  return treasuryPeriodKey(
+    Number(date.find((part) => part.type === "year").value),
+    Number(date.find((part) => part.type === "month").value),
+  );
+}
+
+function renderTreasuryMonth() {
+  const { treasuryYear: year, treasuryMonth: month, treasuryPeriods: periods } = state;
+  const label = month ? `${monthNames[month]} de ${year}` : "Pagamentos sem data";
+  const indices = periods.get(treasuryPeriodKey(year, month)) || [];
+  elements["treasury-month"].value = String(month);
+  elements["statement-result-title"].textContent = label;
+  elements["statement-result-count"].textContent = indices.length.toLocaleString("pt-BR");
+  elements["statement-plan-list"].innerHTML = indices.length
     ? `<div class="table-scroll treasury-table-scroll">
         <table class="treasury-table">
           <thead><tr><th aria-sort="ascending">Plano</th><th>Data de pagamento</th><th>Valor pago</th><th>Creditado</th><th class="treasury-asa-heading"><span>ASA</span><strong>Demonstrado</strong></th><th class="treasury-asa-heading"><span>ASA</span><strong>Quitado</strong></th></tr></thead>
-          <tbody>${rows.map((row, index) => `
-            <tr data-treasury-row="${index}" class="${row.quitadoASA ? "is-asa-settled" : row.demonstradoASA ? "is-asa-demonstrated" : ""}" title="${escapeHtml(row.evidence || "")}">
+          <tbody>${indices.map((index) => {
+            const row = state.treasuryRows[index];
+            const stage = row.quitadoASA ? "is-asa-settled" : row.demonstradoASA ? "is-asa-demonstrated" : "";
+            return `<tr data-treasury-row="${index}" class="${stage}${state.treasuryAsaSaving.has(index) ? " is-asa-saving" : ""}" title="${escapeHtml(row.evidence || "")}">
               <td data-treasury-plan-cell="${index}">${treasuryPlanCell(row, index)}</td>
               <td>${escapeHtml(row.paymentDate || "—")}</td>
               <td class="number">${escapeHtml(row.paymentAmount ? `R$ ${row.paymentAmount}` : "—")}</td>
               <td>${treasuryCreditedCell(row.sourceBank)}</td>
               <td class="treasury-asa-cell">${treasuryAsaCheckbox(row, index, "demonstradoASA")}</td>
               <td class="treasury-asa-cell">${treasuryAsaCheckbox(row, index, "quitadoASA")}</td>
-            </tr>
-          `).join("")}</tbody>
+            </tr>`;
+          }).join("")}</tbody>
         </table>
       </div>`
-    : '<div class="statement-empty-result">Nenhum pagamento de convênio cadastrado foi localizado neste extrato.</div>';
+    : '<div class="statement-empty-result">Nenhum pagamento importado neste mês.</div>';
+}
+
+function renderStatementResult(data) {
+  const dateKey = (value) => String(value || "").split("/").reverse().join("");
+  state.treasuryRows = data.matches.flatMap((match) => (match.occurrences || []).map((occurrence) => ({
+    planName: match.planName,
+    ...occurrence,
+    sourceBank: occurrence.sourceBank || "Banco não identificado",
+  }))).sort((a, b) => a.planName.localeCompare(b.planName, "pt-BR", { sensitivity: "base" })
+    || dateKey(a.paymentDate).localeCompare(dateKey(b.paymentDate)));
+
+  const periods = new Map();
+  state.treasuryRows.forEach((row, index) => {
+    const key = treasuryPaymentPeriod(row.paymentDate);
+    if (!periods.has(key)) periods.set(key, []);
+    periods.get(key).push(index);
+  });
+  state.treasuryPeriods = periods;
+  const keys = [...periods.keys()].filter(Boolean).sort();
+  const current = treasuryCurrentPeriod();
+  const years = [...new Set([current, ...keys].map((key) => Number(key.slice(0, 4))))].sort((a, b) => b - a);
+  const preferred = periods.has(data.preferredPeriod) && data.preferredPeriod;
+  if (preferred || !years.includes(state.treasuryYear)) {
+    const initial = preferred || (periods.has(current) ? current : keys.at(-1) || current);
+    [state.treasuryYear, state.treasuryMonth] = initial.split("-").map(Number);
+    if (!keys.length && periods.has("")) state.treasuryMonth = 0;
+  } else if (!state.treasuryMonth && !periods.has("")) {
+    state.treasuryMonth = Number(current.slice(5));
+  }
+  elements["treasury-year"].innerHTML = years.map((year) => `<option value="${year}">${year}</option>`).join("");
+  elements["treasury-year"].value = String(state.treasuryYear);
+  elements["treasury-month"].innerHTML = monthNames.slice(1)
+    .map((name, index) => `<option value="${index + 1}">${name}</option>`).join("")
+    + (periods.has("") ? '<option value="0">Sem data</option>' : "");
+  elements["statement-save-status"].textContent = data.statusText || "Dados carregados do Firebase de teste";
+  elements["statement-save-status"].classList.toggle("is-error", data.statusIsError === true);
+  renderTreasuryMonth();
   elements["statement-results"].classList.remove("hidden");
 }
 
@@ -1436,29 +1494,30 @@ function savedPaymentsAsMatches(payments = []) {
   return [...matches].map(([planName, occurrences]) => ({ planName, occurrences }));
 }
 
-async function loadTreasuryPayments({ statusText = "" } = {}) {
-  if (state.treasuryLoading) return;
-  state.treasuryLoading = true;
-  try {
-    const response = await fetch("/api/treasury/payments", { cache: "no-store" });
-    const data = await readApiResponse(response);
-    renderStatementResult({
+function loadTreasuryPayments({ statusText = "", preferredPeriod = "" } = {}) {
+  if (state.treasuryLoad) {
+    return statusText
+      ? state.treasuryLoad.then(() => loadTreasuryPayments({ statusText, preferredPeriod }))
+      : state.treasuryLoad;
+  }
+  state.treasuryLoad = fetch("/api/treasury/payments", { cache: "no-store" })
+    .then(readApiResponse)
+    .then((data) => renderStatementResult({
       matches: savedPaymentsAsMatches(data.payments),
-      loadedFromFirebase: true,
+      preferredPeriod,
       statusText: data.asaControlError
         ? `Pagamentos carregados, mas o controle ASA não pôde ser consultado: ${data.asaControlError}`
         : statusText,
       statusIsError: Boolean(data.asaControlError),
-      persistence: { saved: true, count: data.count },
-    });
-  } catch (error) {
-    const oldServer = /arquivo não encontrado|404/i.test(error.message);
-    showStatementMessage(oldServer
-      ? "O painel aberto está usando uma versão antiga do servidor. Feche a janela do painel, abra novamente pelo arquivo Iniciar Painel.bat e atualize esta página."
-      : error.message);
-  } finally {
-    state.treasuryLoading = false;
-  }
+    }))
+    .catch((error) => {
+      const oldServer = /arquivo não encontrado|404/i.test(error.message);
+      showStatementMessage(oldServer
+        ? "O painel aberto está usando uma versão antiga do servidor. Feche a janela do painel, abra novamente pelo arquivo Iniciar Painel.bat e atualize esta página."
+        : error.message);
+    })
+    .finally(() => { state.treasuryLoad = null; });
+  return state.treasuryLoad;
 }
 
 function restoreTreasuryPlanCell(index) {
@@ -1533,23 +1592,26 @@ function statementFileError(file) {
 
 async function analyzeStatementFiles(fileList) {
   const files = [...(fileList || [])];
-  if (!files.length) return;
+  const input = elements["statement-file-input"];
+  if (!files.length || input.disabled) return;
+  setTreasuryView("import", { load: false });
   showStatementMessage("");
-  elements["statement-results"].classList.add("hidden");
   const invalidFiles = files
     .map((file) => ({ file, error: statementFileError(file) }))
     .filter((item) => item.error);
   if (invalidFiles.length) {
     showStatementMessage(invalidFiles.map((item) => `${item.file.name}: ${item.error}`).join(" "));
-    elements["statement-file-input"].value = "";
+    input.value = "";
     return;
   }
 
-  elements["statement-file-input"].disabled = true;
+  input.disabled = true;
+  elements["treasury-import-tab"].disabled = true;
   elements["statement-progress"].classList.remove("hidden");
   let importedFiles = 0;
   let importedPayments = 0;
   let archivedFiles = 0;
+  let importedPeriod = "";
   const failures = [];
   try {
     for (let index = 0; index < files.length; index += 1) {
@@ -1574,6 +1636,12 @@ async function analyzeStatementFiles(fileList) {
         importedFiles += 1;
         importedPayments += Number(data.persistence.count || 0);
         if (data.archive?.saved) archivedFiles += 1;
+        for (const match of data.matches || []) {
+          for (const payment of match.occurrences || []) {
+            const period = treasuryPaymentPeriod(payment.paymentDate);
+            if (period > importedPeriod) importedPeriod = period;
+          }
+        }
       } catch (error) {
         failures.push(`${file.name}: ${error.message}`);
       }
@@ -1582,14 +1650,16 @@ async function analyzeStatementFiles(fileList) {
     if (importedFiles) {
       await loadTreasuryPayments({
         statusText: `${importedFiles.toLocaleString("pt-BR")} extrato(s) importado(s) · ${archivedFiles.toLocaleString("pt-BR")} PDF(s) arquivado(s) · ${importedPayments.toLocaleString("pt-BR")} pagamento(s) atualizado(s)`,
+        preferredPeriod: importedPeriod,
       });
       setTreasuryView("records", { load: false });
     }
     if (failures.length) showStatementMessage(`Alguns arquivos não foram importados: ${failures.join(" ")}`);
   } finally {
     elements["statement-progress"].classList.add("hidden");
-    elements["statement-file-input"].disabled = false;
-    elements["statement-file-input"].value = "";
+    input.disabled = false;
+    input.value = "";
+    elements["treasury-import-tab"].disabled = false;
   }
 }
 
@@ -1973,7 +2043,10 @@ function scheduleDesiredDateSave() {
 }
 
 async function loadReports({ quiet = false } = {}) {
-  if (!quiet) showOnly(elements["loading-state"]);
+  if (!quiet) {
+    state.reportLoadStatus = "loading";
+    updatePanelVisibility();
+  }
   try {
     const response = await fetch("/api/reports", { cache: "no-store" });
     const data = await response.json();
@@ -1984,15 +2057,39 @@ async function loadReports({ quiet = false } = {}) {
     if (data.reports.length && !data.reports.some((report) => report.id === state.activeId)) state.activeId = newestReport(data.reports).id;
     renderNavigation();
     renderActiveReport();
-    setActiveTab(state.activeTab);
-    showOnly(elements["report-view"]);
+    state.reportLoadStatus = "ready";
+    updatePanelVisibility();
     if (quiet) showToast("Relatórios atualizados");
   } catch (error) {
     elements["error-message"].textContent = error.message;
-    showOnly(elements["error-state"]);
+    state.reportLoadStatus = "error";
+    updatePanelVisibility();
   }
 }
 elements["error-retry"].addEventListener("click", () => loadReports());
+
+const sidebarToggle = document.getElementById("sidebar-toggle");
+const appShell = document.querySelector(".app-shell");
+const sidebarPreference = "painel-menu-recolhido";
+
+function setSidebarCollapsed(collapsed) {
+  appShell.classList.toggle("is-sidebar-collapsed", collapsed);
+  const label = collapsed ? "Expandir menu lateral" : "Recolher menu lateral";
+  sidebarToggle.setAttribute("aria-expanded", String(!collapsed));
+  sidebarToggle.setAttribute("aria-label", label);
+  sidebarToggle.title = label;
+}
+
+let savedSidebar;
+try { savedSidebar = localStorage.getItem(sidebarPreference); } catch {}
+setSidebarCollapsed(savedSidebar == null ? matchMedia("(max-width: 760px)").matches : savedSidebar === "true");
+document.querySelectorAll(".sidebar-nav-tab").forEach((button) => { button.title = button.textContent.trim(); });
+sidebarToggle.addEventListener("click", () => {
+  const collapsed = !appShell.classList.contains("is-sidebar-collapsed");
+  setSidebarCollapsed(collapsed);
+  try { localStorage.setItem(sidebarPreference, String(collapsed)); } catch {}
+});
+
 document.querySelector(".sidebar-navigation").addEventListener("click", (event) => {
   const button = event.target.closest("[data-sidebar-tab]");
   if (button) setActiveTab(button.dataset.sidebarTab);
@@ -2293,9 +2390,20 @@ elements["statement-plan-list"].addEventListener("change", (event) => {
     input.checked,
   );
 });
-for (const button of [elements["treasury-import-tab"], elements["treasury-records-tab"]]) {
-  button.addEventListener("click", () => setTreasuryView(button.dataset.treasuryView));
-}
+elements["treasury-import-tab"].addEventListener("click", () => {
+  elements["statement-file-input"].click();
+});
+elements["treasury-records-tab"].addEventListener("click", () => setTreasuryView("records"));
+elements["treasury-year"].addEventListener("change", (event) => {
+  state.treasuryYear = Number(event.target.value);
+  const latest = [...state.treasuryPeriods.keys()].filter((key) => key.startsWith(`${state.treasuryYear}-`)).sort().at(-1);
+  state.treasuryMonth = Number((latest || treasuryCurrentPeriod()).slice(5));
+  renderTreasuryMonth();
+});
+elements["treasury-month"].addEventListener("change", (event) => {
+  state.treasuryMonth = Number(event.target.value);
+  renderTreasuryMonth();
+});
 for (const eventName of ["dragenter", "dragover"]) {
   elements["statement-drop-zone"].addEventListener(eventName, (event) => {
     event.preventDefault();
@@ -2311,9 +2419,6 @@ for (const eventName of ["dragleave", "drop"]) {
 elements["statement-drop-zone"].addEventListener("drop", (event) => {
   analyzeStatementFiles(event.dataTransfer?.files);
 });
-elements["statement-new-analysis"].addEventListener("click", () => {
-  setTreasuryView("import", { load: false });
-});
 window.addEventListener("focus", autoRefreshPlanSettings);
 document.addEventListener("visibilitychange", autoRefreshPlanSettings);
 setInterval(autoRefreshPlanSettings, 30_000);
@@ -2326,7 +2431,9 @@ document.addEventListener("keydown", (event) => {
   if (event.key === "Escape" && !elements["app-dialog"].classList.contains("hidden")) closeAppDialog(false);
 });
 async function initializePanel() {
+  if (state.activeTab === "home") setActiveTab("home");
   await loadDesiredDate();
+  if (state.activeTab !== "home") setActiveTab(state.activeTab);
   await loadReports();
 }
 

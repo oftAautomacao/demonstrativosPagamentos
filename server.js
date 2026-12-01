@@ -3,6 +3,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { spawn } = require("node:child_process");
 const { loadReports } = require("./report-parser");
+const { readAnnualPayments, readAnnualSheet } = require("./annual-payments");
 const { analyzeTuss, applyTussCorrections } = require("./tuss-service");
 const { listTussTables, saveTussTable } = require("./tuss-table-service");
 const { readControlDate, writeControlDate } = require("./control-date");
@@ -186,6 +187,44 @@ function openBrowser(url) {
 
 const server = http.createServer(async (request, response) => {
   const requestUrl = new URL(request.url, `http://${request.headers.host || HOST}`);
+  if (requestUrl.pathname === "/api/annual-sheet") {
+    if (request.method !== "GET") {
+      response.setHeader("Allow", "GET");
+      sendJson(response, 405, { error: "A planilha está disponível somente para consulta." });
+      return;
+    }
+    const localHost = ["127.0.0.1", "localhost", "[::1]"].includes(requestUrl.hostname);
+    const localClient = ["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(request.socket.remoteAddress);
+    if (!localHost || !localClient) {
+      sendJson(response, 403, { error: "A planilha só está disponível no próprio computador do painel." });
+      return;
+    }
+    const year = requestUrl.searchParams.get("year");
+    const month = requestUrl.searchParams.get("month");
+    if (!/^\d{4}$/.test(year) || !/^(?:[1-9]|1[0-2])$/.test(month)) {
+      sendJson(response, 400, { error: "Selecione um ano e um mês válidos." });
+      return;
+    }
+    try {
+      sendJson(response, 200, await readAnnualSheet(REPORTS_ROOT, Number(year), Number(month)));
+    } catch (error) {
+      sendJson(response, 500, { error: "Não foi possível ler a planilha.", detail: error.message });
+    }
+    return;
+  }
+  if (request.method === "GET" && requestUrl.pathname === "/api/annual-payments") {
+    const year = requestUrl.searchParams.get("year");
+    if (year !== null && !/^\d{4}$/.test(year)) {
+      sendJson(response, 400, { error: "Ano inválido." });
+      return;
+    }
+    try {
+      sendJson(response, 200, await readAnnualPayments(REPORTS_ROOT, year === null ? undefined : Number(year)));
+    } catch (error) {
+      sendJson(response, 500, { error: "Não foi possível ler a planilha anual.", detail: error.message });
+    }
+    return;
+  }
   if (request.method === "GET" && request.url.startsWith("/api/reports")) {
     try {
       sendJson(response, 200, loadReports(REPORTS_ROOT));
