@@ -16,7 +16,7 @@ const MONTH_NAMES = [
   "Dezembro",
 ];
 
-const DESIRED_DATE_PATTERN = /^([\t ]*DATA DESEJADA[\t ]*:[\t ]*)([^\r\n]*?)([\t ]*)(\r?\n|$)/im;
+const DESIRED_DATE_PATTERN = /^((?:\uFEFF)?[\t ]*DATA DESEJADA[\t ]*:[\t ]*)([^\r\n]*?)([\t ]*)(\r?\n|$)/im;
 
 function normalizedMonth(value) {
   return String(value || "")
@@ -58,9 +58,18 @@ function writeControlDate(filePath, month, year) {
   const originalBytes = fs.readFileSync(filePath);
   const text = originalBytes.toString("utf8");
   const match = DESIRED_DATE_PATTERN.exec(text);
-  if (!match) throw new Error("O campo DATA DESEJADA não foi encontrado no Relatorio Controle.txt.");
-
   const value = `${MONTH_NAMES[monthNumber]} ${yearNumber}`;
+  if (!match) {
+    const newline = text.includes("\r\n") ? "\r\n" : "\n";
+    const bomLength = text.startsWith("\uFEFF") ? 3 : 0;
+    fs.writeFileSync(filePath, Buffer.concat([
+      originalBytes.subarray(0, bomLength),
+      Buffer.from(`DATA DESEJADA: ${value}${newline}${newline}`, "utf8"),
+      originalBytes.subarray(bomLength),
+    ]));
+    return { month: monthNumber, year: yearNumber, value };
+  }
+
   const valueStart = match.index + match[1].length;
   const valueEnd = valueStart + match[2].length;
   const byteStart = Buffer.byteLength(text.slice(0, valueStart), "utf8");

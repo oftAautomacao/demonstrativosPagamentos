@@ -51,7 +51,8 @@ const state = {
   configDownloadSaveTimers: new Map(),
   configDownloadTimeSaveTimers: new Map(),
   controlPayments: [],
-  controlPaymentsLoaded: false,
+  controlPaymentsPeriod: null,
+  controlPaymentsRequest: null,
   treasuryView: "records",
   treasuryLoad: null,
   treasuryRows: [],
@@ -90,7 +91,8 @@ const ids = [
   "config-panel", "config-add", "config-loading", "config-message", "config-content",
   "config-rows",
   "control-payments-tab", "demonstrative-tab", "control-payments-loading", "control-payments-message",
-  "control-payments-content", "control-payments-rows",
+  "control-payments-content", "control-payments-rows", "control-payments-period",
+  "control-payments-previous", "control-payments-next",
   "plan-tuss-view", "plan-credentials-view", "plan-credentials-loading",
   "plan-credentials-message", "plan-credentials-list",
   "medical-plan-select", "medical-file-select", "medical-loading", "medical-message", "medical-content",
@@ -1956,27 +1958,65 @@ function renderControlPayments() {
         <td>${controlStatusValue(row.status)}</td>
       </tr>
     `).join("")
-    : '<tr class="config-empty-row"><td colspan="7">Nenhum pagamento registrado.</td></tr>';
+    : '<tr class="config-empty-row"><td colspan="7">Nenhum pagamento encontrado para a competência selecionada.</td></tr>';
 }
 
-async function loadControlPayments({ force = false } = {}) {
-  if (state.controlPaymentsLoaded && !force) return;
-  elements["control-payments-loading"].classList.remove("hidden");
-  elements["control-payments-content"].classList.add("hidden");
+function showControlPaymentsPeriod(period) {
+  state.controlPaymentsPeriod = period;
+  elements["control-payments-period"].textContent = period.value;
+  elements["control-payments-previous"].disabled = period.year === 1900 && period.month === 1;
+  elements["control-payments-next"].disabled = period.year === 9999 && period.month === 12;
+}
+
+function moveControlPaymentsPeriod(offset) {
+  const current = state.controlPaymentsPeriod;
+  if (!current) return;
+  const next = new Date(Date.UTC(current.year, current.month - 1 + offset, 1));
+  const month = next.getUTCMonth() + 1;
+  const year = next.getUTCFullYear();
+  if (year < 1900 || year > 9999) return;
+  loadControlPayments({ month, year, value: `${monthNames[month]} ${year}` });
+}
+
+async function loadControlPayments(period) {
+  state.controlPaymentsRequest?.abort();
+  const request = new AbortController();
+  state.controlPaymentsRequest = request;
+  const tableBody = elements["control-payments-rows"];
+  tableBody.setAttribute("aria-busy", "true");
+  elements["control-payments-loading"].classList.toggle("hidden", Boolean(period));
   elements["control-payments-message"].classList.add("hidden");
+  if (period) {
+    showControlPaymentsPeriod(period);
+    tableBody.innerHTML = '<tr class="config-empty-row"><td colspan="7">Lendo pagamentos...</td></tr>';
+  } else {
+    state.controlPaymentsPeriod = null;
+    elements["control-payments-content"].classList.add("hidden");
+  }
+  const query = period ? `?period=${period.year}-${String(period.month).padStart(2, "0")}` : "";
   try {
-    const response = await fetch("/api/control-payments", { cache: "no-store" });
+    const response = await fetch(`/api/control-payments${query}`, { cache: "no-store", signal: request.signal });
     const data = await readApiResponse(response);
+    if (request.signal.aborted) return;
     state.controlPayments = data.rows || [];
-    state.controlPaymentsLoaded = true;
+    if (!period) showControlPaymentsPeriod(data.period);
     renderControlPayments();
     elements["control-payments-content"].classList.remove("hidden");
+    if (data.treasuryError) {
+      elements["control-payments-message"].textContent = "Os dados da Tesouraria estão indisponíveis. A tabela exibe os dados do controle e dos demonstrativos.";
+      elements["control-payments-message"].classList.remove("hidden");
+    }
   } catch (error) {
-    state.controlPaymentsLoaded = false;
+    if (request.signal.aborted) return;
+    tableBody.replaceChildren();
     elements["control-payments-message"].textContent = error.message;
     elements["control-payments-message"].classList.remove("hidden");
   } finally {
-    elements["control-payments-loading"].classList.add("hidden");
+    if (state.controlPaymentsRequest === request) {
+      state.controlPaymentsRequest = null;
+      tableBody.removeAttribute("aria-busy");
+      elements["control-payments-loading"].classList.add("hidden");
+    }
   }
 }
 
@@ -2020,6 +2060,7 @@ async function saveDesiredDate() {
     });
     const data = await readApiResponse(response);
     fillDesiredDates(data.month, data.year);
+    if (state.activeTab === "payments") loadControlPayments();
     const automaticRows = applyAutomaticDownloadDates();
     if (automaticRows.length) {
       scheduleImportConfigSave();
@@ -2313,6 +2354,8 @@ for (const type of ["medical", "import"]) {
 }
 elements["period-previous"].addEventListener("click", () => movePeriod(-1));
 elements["period-next"].addEventListener("click", () => movePeriod(1));
+elements["control-payments-previous"].addEventListener("click", () => moveControlPaymentsPeriod(-1));
+elements["control-payments-next"].addEventListener("click", () => moveControlPaymentsPeriod(1));
 elements["tuss-refresh"].addEventListener("click", () => loadTussAnalysis({ force: true }));
 elements["tuss-apply"].addEventListener("click", async () => {
   const report = activeReport();

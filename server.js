@@ -6,9 +6,9 @@ const { loadReports } = require("./report-parser");
 const { readAnnualPayments, readAnnualSheet } = require("./annual-payments");
 const { analyzeTuss, applyTussCorrections } = require("./tuss-service");
 const { listTussTables, saveTussTable } = require("./tuss-table-service");
-const { readControlDate, writeControlDate } = require("./control-date");
+const { MONTH_NAMES, readControlDate, writeControlDate } = require("./control-date");
 const { readImportConfig, writeImportConfig } = require("./control-import");
-const { readControlPayments } = require("./control-payments");
+const { readControlPayments, paymentsForPeriod } = require("./control-payments");
 const { readPlanCredentials, writePlanCredentials } = require("./plan-credentials");
 const { readReadonlyReports } = require("./readonly-reports");
 const { openProjectFolder, openRelativeProjectFolder } = require("./project-folder");
@@ -477,10 +477,27 @@ const server = http.createServer(async (request, response) => {
   }
 
   if (request.method === "GET" && requestUrl.pathname === "/api/control-payments") {
+    const selectedPeriod = requestUrl.searchParams.get("period");
+    const match = selectedPeriod?.match(/^(\d{4})-(0[1-9]|1[0-2])$/);
+    if (selectedPeriod !== null && (!match || Number(match[1]) < 1900)) {
+      sendJson(response, 400, { error: "Selecione um ano e um mês válidos." });
+      return;
+    }
     try {
+      const period = match
+        ? { year: Number(match[1]), month: Number(match[2]), value: `${MONTH_NAMES[Number(match[2])]} ${match[1]}` }
+        : readControlDate(CONTROL_REPORT_PATH);
       const control = readControlPayments(CONTROL_REPORT_PATH);
-      control.rows = control.rows.map((row) => ({ ...row, agreement: canonicalPlanName(row.agreement) }));
-      sendJson(response, 200, control);
+      const { reports } = loadReports(REPORTS_ROOT);
+      let treasuryPayments = [];
+      let treasuryError = false;
+      try {
+        ({ payments: treasuryPayments } = await loadTreasuryPayments());
+      } catch {
+        treasuryError = true;
+      }
+      const rows = paymentsForPeriod({ ...period, controlRows: control.rows, reports, treasuryPayments });
+      sendJson(response, 200, { rows, count: rows.length, period, treasuryError });
     } catch (error) {
       sendJson(response, 500, {
         error: "Nao foi possivel ler os pagamentos e importacoes.",

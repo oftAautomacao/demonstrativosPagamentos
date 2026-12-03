@@ -452,6 +452,11 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 .control-payments-panel { gap: 16px; padding-top: 10px; }
 .control-payments-panel .table-scroll { overflow: hidden; }
 .payments-table-card .tuss-table-card-header { min-height: 58px; }
+.control-payments-heading { flex-wrap: wrap; }
+.control-payments-period-nav { min-height: 0; padding: 3px; }
+.control-payments-period-nav button { width: 34px; height: 34px; }
+.control-payments-period-nav span { min-width: 112px; color: #294255; font-size: .78rem; font-weight: 800; text-align: center; white-space: nowrap; }
+.control-payments-period-nav button:focus-visible { outline-color: #0b716b; }
 .control-payments-table { width: 100%; min-width: 0; table-layout: fixed; }
 .control-payments-table th { padding-left: 10px; padding-right: 10px; white-space: normal; line-height: 1.35; }
 .control-payments-table th:nth-child(1) { width: 18%; }

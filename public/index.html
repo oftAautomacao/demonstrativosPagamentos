@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="description" content="Painel local para consulta de demonstrativos de pagamento." />
     <title>Demonstrativos de pagamento</title>
-    <link rel="stylesheet" href="/styles.css?v=20261201" />
+    <link rel="stylesheet" href="/styles.css?v=20261203" />
     <link rel="stylesheet" href="/annual-dashboard.css" />
   </head>
   <body>
@@ -208,10 +208,19 @@
             <div class="config-message hidden" id="control-payments-message" role="alert"></div>
             <article class="tuss-table-card payments-table-card hidden" id="control-payments-content">
               <header class="tuss-table-card-header">
-                <span class="tuss-table-plan">
+                <div class="tuss-table-plan control-payments-heading">
                   <span class="config-row-dot" aria-hidden="true"></span>
-                  <span><strong>Todos os convênios</strong></span>
-                </span>
+                  <strong>Todos os convênios</strong>
+                  <div class="header-period-filter control-payments-period-nav" role="group" aria-label="Competência dos pagamentos">
+                    <button id="control-payments-previous" type="button" title="Mês anterior" aria-label="Mês anterior">
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6" /></svg>
+                    </button>
+                    <span id="control-payments-period" aria-live="polite"></span>
+                    <button id="control-payments-next" type="button" title="Próximo mês" aria-label="Próximo mês">
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6" /></svg>
+                    </button>
+                  </div>
+                </div>
               </header>
               <div class="table-scroll">
                 <table class="tuss-edit-table control-payments-table">
@@ -237,7 +246,6 @@
               <div data-annual-toolbar-view="sheet">
                 <div class="annual-sheet-heading">
                   <h2 id="sheet-title">Planilha anual</h2>
-                  <span class="sheet-read-only-label">Somente leitura</span>
                 </div>
                 <p id="sheet-file">Demonstrativos de pagamento</p>
               </div>
@@ -587,6 +595,6 @@
     <script src="/config-schedule.js?v=20261109a" defer></script>
     <script src="/annual-sheet.js" defer></script>
     <script src="/annual-dashboard.js" defer></script>
-    <script src="/app.js?v=20261201" defer></script>
+    <script src="/app.js?v=20261203" defer></script>
   </body>
 </html>

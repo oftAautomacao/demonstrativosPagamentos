@@ -3,7 +3,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
-const { readControlPayments } = require("../control-payments");
+const { readControlPayments, paymentsForPeriod } = require("../control-payments");
 
 test("le a tabela de pagamentos e importacoes sem alterar o arquivo", () => {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), "control-payments-"));
@@ -30,6 +30,37 @@ test("le a tabela de pagamentos e importacoes sem alterar o arquivo", () => {
     count: 2,
   });
   assert.deepEqual(fs.readFileSync(filePath), before);
+});
+
+test("mostra os pagamentos da Data Desejada com o valor do extrato e o status do controle", () => {
+  const rows = paymentsForPeriod({
+    month: 11,
+    year: 2026,
+    controlRows: [
+      { agreement: "Allianz", paymentDate: "26/11/2026", status: "Download concluído", imported: "Sim" },
+      { agreement: "Sulamerica", paymentDate: "10/09/2026", imported: "Sim" },
+      { agreement: "Caberj", paymentDate: "", status: "Falha no download em 20/11/2026" },
+    ],
+    reports: [
+      { agreement: "Allianz", periodMonth: 11, periodYear: 2026, paymentDates: ["26/11/2026"] },
+      { agreement: "Fio Saúde", periodMonth: 11, periodYear: 2026, paymentDates: ["19/11/2026", "00/00/0000"] },
+      { agreement: "Itaú", periodMonth: 10, periodYear: 2026, paymentDates: ["16/11/2026"] },
+    ],
+    treasuryPayments: [
+      { planName: "Allianz", paymentDate: "2026-11-26", paymentAmount: 48.17 },
+      { planName: "Porto Seguro", paymentDate: "2026-11-16", paymentAmount: 7115.41 },
+      { planName: "Sulamerica", paymentDate: "2026-09-10", paymentAmount: 150 },
+    ],
+  });
+
+  assert.deepEqual(rows.map((row) => row.agreement), ["Allianz", "Caberj", "Fio Saúde", "Porto Seguro"]);
+  assert.equal(rows[0].imported, "Sim");
+  assert.equal(rows[0].status, "Download concluído");
+  assert.equal(rows[0].hadPayment, "Sim");
+  assert.match(rows[0].treasuryValue, /48,17$/);
+  assert.equal(rows[2].hadPayment, "");
+  assert.equal(rows[2].status, "Data informada no demonstrativo");
+  assert.equal(rows[3].status, "Confirmado no extrato");
 });
 
 test("le o status mesmo quando as demais colunas nao estao preenchidas", () => {

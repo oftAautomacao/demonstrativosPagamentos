@@ -33,6 +33,31 @@ test("identifica os convênios pagadores usando nome e operadora", () => {
   assert.match(result.matches[0].occurrences[0].evidence, /HAPVIDA/);
 });
 
+test("não usa a unidade prestadora como apelido da operadora", () => {
+  const candidates = buildPlanCandidates([{
+    agreement: "Porto Seguro",
+    operator: "PORTO SEGURO - SEGURO SAUDE S/A | Unidade: CLINICA EXEMPLO DR ANTONIO LOBO (Cod. Prestador 00015082)",
+  }]);
+  const { matches } = analyzeStatementText(`
+16/11/2026
+PIX RECEBIDO
+REM: PORTO SEGURO SEGURO 16/11
+734519
+7.115,41
+112.303,57
+CLINICA EXEMPLO DR ANTONIO LOBO LTDA | CNPJ: 12.345.678/0001-90
+`, candidates);
+
+  assert.deepEqual(matches, [{
+    planName: "Porto Seguro",
+    occurrences: [{
+      evidence: "REM: PORTO SEGURO SEGURO 16/11",
+      paymentDate: "16/11/2026",
+      paymentAmount: "7.115,41",
+    }],
+  }]);
+});
+
 test("não confunde palavras genéricas de saúde com um convênio", () => {
   const candidates = buildPlanCandidates([
     { agreement: "Plano Saúde", operator: "Operadora Médica", title: "" },
@@ -75,13 +100,15 @@ REM: SUL AMERICA COMPANHIA
 test("usa o catálogo fixo mesmo sem relatórios cadastrados", () => {
   const candidates = buildPlanCandidates();
   const result = analyzeStatementText(`
+01/10 PIX RECEBIDO REM: ALLIANZ SAUDE S A 48,17
 01/10 PIX RECEBIDO AMIL ASSISTENCIA MEDICA 100,00
 02/10 CREDITO POSTAL SAUDE 200,00
 03/10 TED PREVENT SENIOR PRIVATE OPERADORA 300,00
 04/10 CREDITO UNIMED RIO COOPERATIVA TRAB MEDICO 400,00
 `, candidates);
 
-  assert.deepEqual(result.matches.map((item) => item.planName), ["Amil", "Postal Saúde", "Prevent Senior", "Unimed"]);
+  assert.deepEqual(result.matches.map((item) => item.planName), ["Allianz", "Amil", "Postal Saúde", "Prevent Senior", "Unimed"]);
+  assert.equal(result.matches[0].occurrences[0].paymentAmount, "48,17");
 });
 
 test("reconhece razões sociais truncadas e nomes separados entre linhas do PDF", () => {

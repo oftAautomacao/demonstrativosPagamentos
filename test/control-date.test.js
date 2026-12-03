@@ -35,3 +35,15 @@ test("não altera o arquivo quando mês ou ano são inválidos", () => {
   assert.throws(() => writeControlDate(filePath, 9, 27), /ano válido/);
   assert.equal(fs.readFileSync(filePath, "utf8"), original);
 });
+
+test("restaura a Data Desejada ausente preservando o arquivo de controle", () => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), "controle-data-"));
+  const filePath = path.join(folder, "Relatorio Controle.txt");
+  const content = "CONFIGURACAO\r\nPAGAMENTOS E IMPORTACOES\r\n";
+  fs.writeFileSync(filePath, `\uFEFF${content}`, "utf8");
+
+  writeControlDate(filePath, 11, 2026);
+
+  assert.deepEqual(readControlDate(filePath), { month: 11, year: 2026, value: "Novembro 2026" });
+  assert.equal(fs.readFileSync(filePath, "utf8"), `\uFEFFDATA DESEJADA: Novembro 2026\r\n\r\n${content}`);
+});

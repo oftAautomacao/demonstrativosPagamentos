@@ -10,6 +10,7 @@ const GENERIC_WORDS = new Set([
 ]);
 
 const PLAN_CATALOG = [
+  { name: "Allianz", aliases: ["Allianz Saúde"] },
   { name: "Amil", aliases: ["Amil Saúde", "Amil Assistência Médica", "Amil Assistência Médica Internacional"] },
   { name: "Bradesco", aliases: ["PGTO.SINISTRO AP/CERTIF", "PGTO SINISTRO AP CERTIF", "PAGAMENTO SINISTRO AP CERTIF"] },
   { name: "Bradesco Operadora", aliases: ["Bradesco Operadora", "Operadora Bradesco", "Bradesco Operadora de Planos"] },
@@ -81,7 +82,10 @@ function buildPlanCandidates(reports = [], configuredNames = []) {
 
   for (const report of reports) {
     const titlePlan = String(report.title || "").split(/\s+-\s+/).slice(1).join(" - ");
-    addPlan(report.agreement, [report.operator, titlePlan]);
+    const payerNames = [report.operator, titlePlan].map((value) => (
+      String(value || "").split(/\b(?:unidade|prestador|c[oó]d\.?\s*(?:do\s+)?prestador)\s*:/i, 1)[0]
+    ));
+    addPlan(report.agreement, payerNames);
   }
   for (const name of configuredNames) addPlan(name);
 
@@ -116,6 +120,31 @@ function planMatchScore(candidate, normalizedLine) {
     score = Math.min(score, 300);
   }
   return score;
+}
+
+function matchingPlan(candidates, normalizedLine) {
+  let bestCandidate = null;
+  let bestScore = 0;
+  for (const candidate of candidates) {
+    const score = planMatchScore(candidate, normalizedLine);
+    if (score > bestScore) {
+      bestCandidate = candidate;
+      bestScore = score;
+    }
+  }
+  return bestCandidate;
+}
+
+function matchStatementCredits(credits, candidates = []) {
+  const occurrencesByPlan = new Map();
+  for (const credit of credits) {
+    const plan = matchingPlan(candidates, normalize(credit.evidence));
+    if (!plan) continue;
+    if (!occurrencesByPlan.has(plan.name)) occurrencesByPlan.set(plan.name, []);
+    occurrencesByPlan.get(plan.name).push({ ...credit, evidence: cleanEvidence(credit.evidence) });
+  }
+  return [...occurrencesByPlan].map(([planName, occurrences]) => ({ planName, occurrences }))
+    .sort((a, b) => a.planName.localeCompare(b.planName, "pt-BR"));
 }
 
 function searchableEntries(lines) {
@@ -215,16 +244,8 @@ function analyzeStatementText(text, candidates = []) {
   const claimedTransactions = new Map();
 
   for (const entry of searchableEntries(lines)) {
-    let bestCandidate = null;
-    let bestScore = 0;
-    for (const candidate of candidates) {
-      const score = planMatchScore(candidate, entry.normalized);
-      if (score > bestScore) {
-        bestCandidate = candidate;
-        bestScore = score;
-      }
-    }
-    if (!bestCandidate || !bestScore) continue;
+    const bestCandidate = matchingPlan(candidates, entry.normalized);
+    if (!bestCandidate) continue;
     if (bestCandidate.name === "Caixa de Assistência") {
       const expanded = normalize(lines.slice(entry.start, Math.min(lines.length, entry.end + 3)).join(" "));
       const hasSpecificMatch = candidates.some((candidate) => (
@@ -329,14 +350,15 @@ function decodeTextBuffer(buffer) {
   }
 }
 
-async function extractPdfText(buffer) {
+async function extractPdfStatement(buffer) {
   const scriptPath = path.join(__dirname, "statement-pdf-extractor.py");
   const encoded = buffer.toString("base64");
   const commands = process.platform === "win32" ? ["python", "py"] : ["python3", "python"];
   let lastError;
   for (const command of commands) {
     try {
-      const args = command === "py" ? ["-3", scriptPath] : [scriptPath];
+      const args = [scriptPath, "--statement-columns"];
+      if (command === "py") args.unshift("-3");
       return await new Promise((resolve, reject) => {
         const child = spawn(command, args, {
           windowsHide: true,
@@ -366,8 +388,15 @@ async function extractPdfText(buffer) {
         });
         child.on("close", (code) => {
           clearTimeout(timeout);
-          if (code === 0) resolve(Buffer.concat(stdout).toString("utf8"));
-          else reject(new Error(Buffer.concat(stderr).toString("utf8").trim() || `O leitor de PDF encerrou com código ${code}.`));
+          if (code !== 0) {
+            reject(new Error(Buffer.concat(stderr).toString("utf8").trim() || `O leitor de PDF encerrou com código ${code}.`));
+            return;
+          }
+          try {
+            resolve(JSON.parse(Buffer.concat(stdout).toString("utf8")));
+          } catch {
+            reject(new Error("O leitor de PDF retornou dados em formato inválido."));
+          }
         });
         child.stdin.end(encoded);
       });
@@ -412,11 +441,19 @@ function detectStatementBank(fileName = "", text = "") {
 
 async function analyzeUploadedStatement({ fileName, base64, candidates }) {
   const { buffer, extension } = decodeUploadedFile(fileName, base64);
-  const text = extension === ".pdf" ? await extractPdfText(buffer) : decodeTextBuffer(buffer);
+  const pdf = extension === ".pdf" ? await extractPdfStatement(buffer) : null;
+  const text = pdf ? pdf.text : decodeTextBuffer(buffer);
   if (!text.trim()) {
     throw new Error("Não foi possível encontrar texto no extrato. Se ele for uma imagem digitalizada, exporte-o novamente com texto pesquisável.");
   }
-  const analysis = analyzeStatementText(text, candidates);
+  const sourceBank = pdf?.bradescoCredits ? "Bradesco" : detectStatementBank(fileName, text);
+  if (pdf && sourceBank === "Bradesco" && !pdf.bradescoCredits) {
+    throw new Error("Não foi possível identificar as colunas do extrato Bradesco. Exporte o extrato mensal em PDF pelo banco e tente novamente.");
+  }
+  const analysis = pdf?.bradescoCredits ? {
+    matches: matchStatementCredits(pdf.bradescoCredits, candidates),
+    analyzedLines: text.split(/\r?\n/).filter((line) => line.trim()).length,
+  } : analyzeStatementText(text, candidates);
   analysis.matches = consolidateStatementMatches(analysis.matches);
   const fileHash = crypto.createHash("sha256").update(buffer).digest("hex");
   let occurrenceIndex = 0;
@@ -435,7 +472,7 @@ async function analyzeUploadedStatement({ fileName, base64, candidates }) {
   }
   return {
     fileName: path.basename(fileName),
-    sourceBank: detectStatementBank(fileName, text),
+    sourceBank,
     ...analysis,
   };
 }

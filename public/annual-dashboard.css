@@ -175,7 +175,6 @@
 }
 .annual-sheet-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
 .annual-sheet-heading h2 { margin: 0; font-size: clamp(1.08rem, 2vw, 1.48rem); color: var(--annual-ink); }
-.sheet-read-only-label { padding: 3px 7px; border-radius: 5px; background: #e0f0eb; color: #245b52; font-size: .66rem; font-weight: 720; }
 .annual-sheet-toolbar p { margin: 3px 0 0; color: var(--annual-muted); font-size: .75rem; }
 .annual-sheet-actions { display: flex; align-items: end; flex-wrap: wrap; gap: 6px; }
 .annual-sheet-months {
